@@ -6,50 +6,49 @@ import pl.nullpointersoftware.mudlet.mudletdocs.model.LuaDescriptor;
 import pl.nullpointersoftware.mudlet.mudletdocs.service.parsers.FunctionNameParser;
 import pl.nullpointersoftware.mudlet.mudletdocs.service.parsers.HeaderParser;
 
-import java.util.HashSet;
 import java.util.LinkedHashSet;
-import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 @RequiredArgsConstructor
 @Component
 public class PageAnalyzer {
 
+    private static final Pattern CODE = Pattern.compile(
+            "(?i)<(/?)(syntaxhighlight|source|pre)(?=\\s|/?>)[^>]*?(/?)>");
+
     private final HeaderParser headerParser;
     private final FunctionNameParser functionNameParser;
 
     public Set<LuaDescriptor> analyze(String wikiText) {
-        String[] split = wikiText.split("\n");
-        Set<LuaDescriptor> luaDescriptors = new LinkedHashSet<>();
-
-        LuaDescriptor cDescriptor = null;
-
-        for (String line : split) {
-            cDescriptor = parseLine(cDescriptor, line);
-            luaDescriptors.add(cDescriptor);
+        Set<LuaDescriptor> descriptors = new LinkedHashSet<>();
+        LuaDescriptor current = null;
+        String codeTag = null;
+        for (String line : wikiText.split("\\R")) {
+            boolean inExample = codeTag != null;
+            var tags = CODE.matcher(line);
+            while (tags.find()) {
+                String tag = tags.group(2);
+                if (codeTag == null && tags.group(1).isEmpty()) {
+                    inExample = true;
+                    if (tags.group(3).isEmpty()) {
+                        codeTag = tag;
+                    }
+                } else if (!tags.group(1).isEmpty() && tag.equalsIgnoreCase(codeTag)) {
+                    codeTag = null;
+                }
+            }
+            if (inExample) {
+                if (current != null) {
+                    current.getDocLines().add(line);
+                }
+            } else if (headerParser.canExtract(line)) {
+                current = headerParser.parse(current, line);
+                descriptors.add(current);
+            } else if (current != null && !functionNameParser.accept(current, line)) {
+                current.getDocLines().add(line);
+            }
         }
-
-        return luaDescriptors;
+        return descriptors;
     }
-
-    private LuaDescriptor parseLine(LuaDescriptor descriptor, String line) {
-        if (headerParser.canExtract(line)) {
-            descriptor = headerParser.parse(descriptor, line);
-            return descriptor;
-        }
-
-        if (descriptor == null) {
-            return null;
-        }
-
-        if (functionNameParser.canExtract(line) && Objects.isNull(descriptor.getFunctionSignature())) {
-            descriptor = functionNameParser.parse(descriptor, line);
-            return descriptor;
-        }
-
-        descriptor.getDocLines().add(line);
-
-        return descriptor;
-    }
-
 }

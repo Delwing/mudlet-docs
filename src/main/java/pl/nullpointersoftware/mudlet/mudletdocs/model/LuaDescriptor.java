@@ -17,6 +17,7 @@ public class LuaDescriptor {
 
     private String functionName;
     private String functionSignature;
+    private final List<String> overloads = new ArrayList<>();
     private Map<String, String> params;
     private List<String> docLines = new ArrayList<>();
     private Set<String> seeAlso = new HashSet<>();
