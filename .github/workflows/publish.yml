@@ -18,6 +18,8 @@ jobs:
         with:
           distribution: oracle
           java-version: 21
+      - name: Test wiki parsing and Lua generation
+        run: ./gradlew test
       - name: Build with Gradle
         run: ./gradlew bootRun
         env:

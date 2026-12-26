@@ -13,13 +13,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.Objects;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 @Service
 @RequiredArgsConstructor
@@ -29,8 +26,6 @@ public class LuaWriter {
     private final Set<PlainTransformer> plainTransformers;
     private final Set<BlockTransformer> blockTransformers;
     private final Set<Cleanup> cleanups;
-
-    private static final Pattern SIGNATURE_ARGUMENTS_PATTERN = Pattern.compile(".*\\((.+)\\)");
 
     public Path generateFile(String name, Set<LuaDescriptor> descriptors) {
         String dir = System.getProperty("user.dir") + "/MudletDocs/";
@@ -73,41 +68,39 @@ public class LuaWriter {
             descriptor.setDocLines(cleanup.cleanup(descriptor.getDocLines()));
         }
 
-        List<LuaDescriptor> descriptors = new ArrayList<>();
-        descriptors.add(descriptor);
-
-        if (descriptor.getFunctionName().matches(".*, .*") && descriptor.getFunctionSignature().matches(".*\\) or .*")) {
-            String secondName = descriptor.getFunctionName().substring(descriptor.getFunctionName().indexOf(",") + 2);
-            String secondSignature = descriptor.getFunctionSignature().substring(descriptor.getFunctionSignature().indexOf(" or ") + 4);
-
-            descriptor.setFunctionName(descriptor.getFunctionName().substring(0, descriptor.getFunctionName().indexOf(",")));
-            descriptor.setFunctionSignature(descriptor.getFunctionSignature().substring(0, descriptor.getFunctionSignature().indexOf(" or ")));
-
-            // When encountering second signature of similar method, but without arguments like utf8.find(), copies arguments from first signature
-            Matcher signatureMatcher = SIGNATURE_ARGUMENTS_PATTERN.matcher(descriptor.getFunctionSignature());
-            if (signatureMatcher.find()) {
-                String arguments = signatureMatcher.group(1);
-                if(!secondSignature.matches(".*\\(.*\\)")) {
-                    secondSignature += "()";
-                }
-                secondSignature = secondSignature.replace("()", "(" + arguments + ")");
-            }
-
-            LuaDescriptor secondDescriptor = new LuaDescriptor(secondName, secondSignature);
-            secondDescriptor.setDocLines(descriptor.getDocLines());
-            descriptors.add(secondDescriptor);
-        }
-
+        LuaSignature primary = LuaSignature.parse(Objects.requireNonNullElse(
+                descriptor.getFunctionSignature(), descriptor.getFunctionName() + "()"));
+        List<LuaSignature> alternatives = descriptor.getOverloads().stream()
+                .map(LuaSignature::parse).distinct().toList();
         StringBuilder sb = new StringBuilder();
-        descriptors.forEach(currentDescriptor -> {
-            currentDescriptor.getDocLines().stream().map(line -> "--- " + line).forEach(line -> sb.append(line).append("\n"));
-            sb.append("function ");
-            sb.append(sanitizeFunction(currentDescriptor));
-            sb.append("\n");
-            sb.append("end");
-            sb.append("\n\n");
-        });
+        appendDocumentation(sb, descriptor, primary);
+        for (LuaSignature other : alternatives) {
+            if (other.name().equals(primary.name()) && !other.equals(primary)) {
+                sb.append(other.overload());
+            }
+        }
+        sb.append("function ").append(primary.declaration()).append("\nend\n\n");
+
+        // Paired headings such as "string.find, utf8.find" can omit the second argument list.
+        for (LuaSignature other : alternatives) {
+            if (!other.name().equals(primary.name())) {
+                if (other.parameters().isEmpty()) {
+                    other = new LuaSignature(other.name(), primary.parameters());
+                }
+                appendDocumentation(sb, descriptor, other);
+                sb.append("function ").append(other.declaration()).append("\nend\n\n");
+            }
+        }
         return sb.toString();
+    }
+
+    private void appendDocumentation(StringBuilder sb, LuaDescriptor descriptor, LuaSignature signature) {
+        descriptor.getDocLines().forEach(line -> sb.append("--- ").append(line).append("\n"));
+        for (var parameter : signature.parameters()) {
+            if (parameter.optional()) {
+                sb.append("---@param ").append(parameter.annotation()).append(" any\n");
+            }
+        }
     }
 
     public String transform(String line, BlockState blockState) {
@@ -116,35 +109,4 @@ public class LuaWriter {
         }
         return line;
     }
-
-    public static String sanitizeFunction(LuaDescriptor descriptor) {
-        String func = descriptor.getFunctionSignature();
-
-        if (Objects.isNull(func)) {
-            func = descriptor.getFunctionName() + "()";
-        }
-
-        func = func.replaceAll("</?nowiki>", "");
-        func = func.replaceAll("^.* = (.*\\()", "$1");
-
-        func = func.replaceAll("\\[,", ", [");
-
-        func = func.replaceAll("(\\w+)\\s+\\(", "$1(");
-
-        Pattern pattern = Pattern.compile("\\[.*\\]");
-        Matcher matcher = pattern.matcher(func);
-        while(matcher.find()) {
-            String param = matcher.group(0);
-            func = func.replace(param, param.replaceAll(" = .*\\]", "").replaceAll("(?:\\[, (\\S*).*?\\])", ", $1").replaceAll("\\[|\\]", ""));
-        }
-
-        func = func.trim().replaceAll("(?<!,) ", "_");
-
-        if(!func.endsWith(")")) {
-            func += "()";
-        }
-
-        return func;
-    }
-
 }

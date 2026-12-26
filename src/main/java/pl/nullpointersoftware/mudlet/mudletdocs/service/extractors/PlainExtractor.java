@@ -5,8 +5,8 @@ import java.util.regex.Pattern;
 
 public class PlainExtractor {
 
-    public static final PlainExtractor HEADER_EXTRACTOR = new PlainExtractor("^\\s*==(.*)==");
-    public static final PlainExtractor FUNCTION_SIGNATURE = new PlainExtractor(";(.*)");
+    public static final PlainExtractor HEADER_EXTRACTOR = new PlainExtractor("^\\s*==(?!=)\\s*([^=]+?)\\s*==\\s*(?:<!--.*?-->\\s*)*$");
+    public static final PlainExtractor FUNCTION_SIGNATURE = new PlainExtractor("^\\s*;\\s*(.*)");
 
     private final Pattern pattern;
 
